@@ -12,9 +12,9 @@ All commands run from the repo root against `Scheduler.slnx`.
 
 - Test: `dotnet test` (xUnit project at `tests/Scheduler.Tests`, part of `Scheduler.slnx`).
 
-Tests target the `Application`, `Data` and `Domain` layers directly, not the WinForms UI. Pure phase/report logic takes "today" as a parameter, so tests use a fixed date (`TestJobs.Origin`); `JobService` reads the real clock, so its tests build dates relative to `DateTime.Today`. `Data` tests run the real `SqliteJobRepository` against a throwaway temp file, including migrating older database schemas. The test project targets `net9.0-windows` because it references the WinForms project. When changing phase, report, pin, or schema logic, add or update tests alongside it.
+Tests target the `Application`, `Data` and `Domain` layers directly, not the WinForms UI. Pure phase/report logic takes "today" as a parameter, so tests use a fixed date (`TestJobs.Origin`); `JobService` reads the real clock, so its tests build dates relative to `DateTime.Today`. `Data` tests run the real `SqliteJobRepository` against a throwaway temp file, including migrating older database schemas. The test project targets `net10.0-windows` because it references the WinForms project. When changing phase, report, pin, or schema logic, add or update tests alongside it.
 
-The app is Windows-only (WinForms, `net9.0-windows`) and must be built/run on Windows.
+The app is Windows-only (WinForms, `net10.0-windows`) and must be built/run on Windows.
 
 ### Building the installer
 
@@ -22,7 +22,7 @@ The app is Windows-only (WinForms, `net9.0-windows`) and must be built/run on Wi
 
 ## Architecture
 
-Single project (`src/Scheduler/Scheduler.csproj`, target `net9.0-windows`) organized into four layers by folder/namespace, per the spec in `Specs.txt`. There are no inter-project boundaries — layering is enforced by convention (namespace and one-way dependency direction), not by separate assemblies. Keep it that way; do not split into multiple projects unless the app's scope grows substantially.
+Single project (`src/Scheduler/Scheduler.csproj`, target `net10.0-windows`) organized into four layers by folder/namespace, per the spec in `Specs.txt`. There are no inter-project boundaries — layering is enforced by convention (namespace and one-way dependency direction), not by separate assemblies. Keep it that way; do not split into multiple projects unless the app's scope grows substantially.
 
 Dependency direction: `UI -> Application -> Domain`, and `Data -> Application -> Domain`. `Domain` and `Application` have no dependency on `Data` or `UI`.
 

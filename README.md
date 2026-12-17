@@ -14,7 +14,7 @@ A simple Windows desktop app for scheduling jobs. Each job has a name, a start d
 ## Prerequisites
 
 - Windows
-- [.NET SDK 9.0+](https://dotnet.microsoft.com/download)
+- [.NET SDK 10.0+](https://dotnet.microsoft.com/download)
 
 ## Getting started
 
