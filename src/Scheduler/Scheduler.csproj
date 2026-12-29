@@ -8,11 +8,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Assets\SchedulerIcon.ico</ApplicationIcon>
     <!-- Shown in the About window. Keep in step with Version in installer/Package.wxs. -->
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\SchedulerIcon.png" LogicalName="SchedulerLogo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scheduler.Tests" />
   </ItemGroup>
 
   <ItemGroup>
