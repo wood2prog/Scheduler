@@ -32,6 +32,10 @@ public sealed class GanttChartPanel : Panel
 
     private static readonly Color DesignColor = Color.RoyalBlue;
     private static readonly Color ConstructionColor = Color.DarkOrange;
+    private static readonly Color ReleasedColor = Color.FromArgb(245, 164, 74);
+    private static readonly Color ManufacturingColor = Color.FromArgb(226, 124, 16);
+    private static readonly Color FinishingColor = Color.FromArgb(184, 86, 0);
+    private static readonly Color FinalAssemblyColor = Color.FromArgb(126, 54, 0);
     private static readonly Color DeliveryColor = Color.ForestGreen;
     private static readonly Color OverdueColor = Color.Firebrick;
     private static readonly Color TargetMarkerColor = Color.Gold;
@@ -44,6 +48,7 @@ public sealed class GanttChartPanel : Panel
 
     private readonly HScrollBar _hScrollBar;
     private readonly VScrollBar _vScrollBar;
+    private readonly ToolTip _stepToolTip = new();
 
     private IReadOnlyList<Job> _jobs = [];
     private Dictionary<int, IReadOnlyList<PhaseSegment>> _segments = [];
@@ -228,9 +233,44 @@ public sealed class GanttChartPanel : Panel
             return;
         }
 
+        var toolTip = GetJobAt(e.Location) is { } job ? StepToolTip(job) : null;
+        if (_stepToolTip.GetToolTip(this) != (toolTip ?? ""))
+        {
+            _stepToolTip.SetToolTip(this, toolTip);
+        }
+
         Cursor = GetSeamAt(e.Location) is not null ? Cursors.SizeWE
             : GetJobAt(e.Location) is null ? Cursors.Default
             : Cursors.Hand;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _stepToolTip.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    // The current step of a job in Construction and since when, or null for other jobs.
+    private static string? StepToolTip(Job job)
+    {
+        if (job.Phase != JobPhase.Construction)
+        {
+            return null;
+        }
+
+        var step = JobPhases.GetStep(job);
+        var since = step switch
+        {
+            ConstructionStep.Manufacturing => job.ManufacturingStartDate,
+            ConstructionStep.Finishing => job.FinishingStartDate,
+            ConstructionStep.FinalAssembly => job.AssemblyStartDate,
+            _ => job.ConstructionStartDate
+        };
+        return StepNames.Of(step) + (since is { } date ? $" since {date:MMM d}" : "");
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -444,12 +484,18 @@ public sealed class GanttChartPanel : Panel
 
         foreach (var segment in segments)
         {
-            var color = segment.Phase switch
+            if (segment.Phase == JobPhase.Construction)
             {
-                JobPhase.Design => DesignColor,
-                JobPhase.Construction => ConstructionColor,
-                _ => DeliveryColor
-            };
+                foreach (var step in JobPhases.GetStepSegments(job, segment))
+                {
+                    var stepColor = StepColor(step.Step);
+                    FillSpan(g, step.Start, step.EndExclusive, dx, y, job.Completed ? Fade(stepColor) : stepColor);
+                }
+
+                continue;
+            }
+
+            var color = segment.Phase == JobPhase.Design ? DesignColor : DeliveryColor;
             if (job.Completed)
             {
                 color = Fade(color);
@@ -469,8 +515,19 @@ public sealed class GanttChartPanel : Panel
         var first = segments[0].Start;
         var last = segments[^1].EndExclusive;
         var span = SpanRect(first, last, dx, y);
-        DrawBarText(g, job.Name, span, job.Completed ? Color.Black : Color.White);
+        var text = job.Phase == JobPhase.Construction ? $"{job.Name} - {StepNames.Of(JobPhases.GetStep(job))}" : job.Name;
+        DrawBarText(g, text, span, job.Completed ? Color.Black : Color.White);
     }
+
+    // Construction darkens with each step; plain orange when the steps were never recorded.
+    private static Color StepColor(ConstructionStep? step) => step switch
+    {
+        ConstructionStep.Released => ReleasedColor,
+        ConstructionStep.Manufacturing => ManufacturingColor,
+        ConstructionStep.Finishing => FinishingColor,
+        ConstructionStep.FinalAssembly => FinalAssemblyColor,
+        _ => ConstructionColor
+    };
 
     private Rectangle SpanRect(DateTime start, DateTime endExclusive, int dx, int y) =>
         new(dx + (start - _rangeStart).Days * DayWidth, y + BarMargin,

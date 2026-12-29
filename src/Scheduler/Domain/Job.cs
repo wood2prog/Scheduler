@@ -27,6 +27,12 @@ public sealed class Job
     // Seam between Design and Construction.
     public DateTime? ConstructionStartDate { get; set; }
 
+    // When each step inside Construction began. ConstructionStartDate is when it was released. The
+    // current step is the latest one with a date; a step that was skipped has none.
+    public DateTime? ManufacturingStartDate { get; set; }
+    public DateTime? FinishingStartDate { get; set; }
+    public DateTime? AssemblyStartDate { get; set; }
+
     // Seam between Construction and Delivery.
     public DateTime? DeliveryStartDate { get; set; }
 
@@ -50,6 +56,9 @@ public sealed class Job
         && PinEndToToday == other.PinEndToToday
         && Phase == other.Phase
         && ConstructionStartDate == other.ConstructionStartDate
+        && ManufacturingStartDate == other.ManufacturingStartDate
+        && FinishingStartDate == other.FinishingStartDate
+        && AssemblyStartDate == other.AssemblyStartDate
         && DeliveryStartDate == other.DeliveryStartDate
         && DeliveryTargetDate == other.DeliveryTargetDate;
 

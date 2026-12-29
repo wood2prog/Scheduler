@@ -71,4 +71,19 @@ public class StageFieldsTests
         Assert.Equal(delivery, fields.HasDeliveryStart);
         Assert.Equal(finished, fields.HasFinishedDate);
     }
+
+    [Theory]
+    [InlineData(JobStage.NoPhases, false, false)]
+    [InlineData(JobStage.Prospect, false, false)]
+    [InlineData(JobStage.Design, false, false)]
+    [InlineData(JobStage.Construction, true, true)]
+    [InlineData(JobStage.Delivery, false, true)]
+    [InlineData(JobStage.Finished, false, true)]
+    public void StepIsChosenInConstruction_AndItsDatesStayEditableAfter(JobStage stage, bool step, bool dates)
+    {
+        var fields = StageFields.For(stage, completed: stage == JobStage.Finished);
+
+        Assert.Equal(step, fields.HasStep);
+        Assert.Equal(dates, fields.HasStepDates);
+    }
 }

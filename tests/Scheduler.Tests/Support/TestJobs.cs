@@ -21,7 +21,10 @@ internal static class TestJobs
         int? target = null,
         bool pinStart = false,
         bool pinEnd = false,
-        int id = 0) => new()
+        int id = 0,
+        int? manufacturing = null,
+        int? finishing = null,
+        int? assembly = null) => new()
     {
         Id = id,
         Name = name,
@@ -30,6 +33,9 @@ internal static class TestJobs
         Phase = phase,
         Completed = completed,
         ConstructionStartDate = constructionStart is { } c ? Day(c) : null,
+        ManufacturingStartDate = manufacturing is { } m ? Day(m) : null,
+        FinishingStartDate = finishing is { } f ? Day(f) : null,
+        AssemblyStartDate = assembly is { } a ? Day(a) : null,
         DeliveryStartDate = deliveryStart is { } d ? Day(d) : null,
         DeliveryTargetDate = target is { } t ? Day(t) : null,
         PinStartToToday = pinStart,

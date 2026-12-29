@@ -18,6 +18,9 @@ public class JobCloneTests
             PinEndToToday = true,
             Phase = JobPhase.Delivery,
             ConstructionStartDate = new DateTime(2026, 1, 10),
+            ManufacturingStartDate = new DateTime(2026, 1, 12),
+            FinishingStartDate = new DateTime(2026, 1, 14),
+            AssemblyStartDate = new DateTime(2026, 1, 16),
             DeliveryStartDate = new DateTime(2026, 1, 20),
             DeliveryTargetDate = new DateTime(2026, 1, 30),
             Stored = new Job()

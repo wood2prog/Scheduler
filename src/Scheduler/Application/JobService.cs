@@ -135,6 +135,8 @@ public sealed class JobService
 
     public void ChangeStage(Job job, JobStage stage) => JobPhases.ChangeStage(job, stage, Today);
 
+    public void ChangeStep(Job job, ConstructionStep step) => JobPhases.ChangeStep(job, step, Today);
+
     public IReadOnlyList<PhaseSegment> GetSegments(Job job) => JobPhases.GetSegments(job, Today);
 
     // The saving methods below write only if the stored job is still the version this one was

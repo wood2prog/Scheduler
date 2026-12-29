@@ -9,14 +9,16 @@ public sealed class SqliteJobRepository : IJobRepository
 {
     private const string SelectColumns = """
         Id, Name, StartDate, EndDate, Completed, PinStartToToday, PinEndToToday,
-        Phase, ConstructionStartDate, DeliveryStartDate, DeliveryTargetDate
+        Phase, ConstructionStartDate, DeliveryStartDate, DeliveryTargetDate,
+        ManufacturingStartDate, FinishingStartDate, AssemblyStartDate
         """;
 
     // Schema changes, in order. The database's PRAGMA user_version records how many have been
     // applied; to change the schema, append a step here and never edit an earlier one.
     private static readonly Action<SqliteConnection>[] Migrations =
     [
-        CreateOrCatchUpJobsTable
+        CreateOrCatchUpJobsTable,
+        AddConstructionStepDates
     ];
 
     private readonly string _connectionString;
@@ -39,14 +41,25 @@ public sealed class SqliteJobRepository : IJobRepository
     private void Migrate()
     {
         using var connection = Open();
+        if (ReadVersion(connection) >= Migrations.Length)
+        {
+            return;
+        }
 
-        var applied = Convert.ToInt32(ExecuteScalar(connection, "PRAGMA user_version"));
-        for (int version = applied; version < Migrations.Length; version++)
+        // One transaction for all of it: if anything fails, closing the connection undoes the
+        // lot. The version is read again now that no other program can be upgrading as well.
+        Execute(connection, "BEGIN IMMEDIATE");
+        for (int version = ReadVersion(connection); version < Migrations.Length; version++)
         {
             Migrations[version](connection);
             Execute(connection, $"PRAGMA user_version = {version + 1}");
         }
+
+        Execute(connection, "COMMIT");
     }
+
+    private static int ReadVersion(SqliteConnection connection) =>
+        Convert.ToInt32(ExecuteScalar(connection, "PRAGMA user_version"));
 
     // Databases from before versioning have user_version 0 but may already have the table, with
     // or without the columns added since, so this step is safe to run on any of them.
@@ -99,6 +112,14 @@ public sealed class SqliteJobRepository : IJobRepository
         }
     }
 
+    private static void AddConstructionStepDates(SqliteConnection connection)
+    {
+        foreach (var name in new[] { "ManufacturingStartDate", "FinishingStartDate", "AssemblyStartDate" })
+        {
+            Execute(connection, $"ALTER TABLE Jobs ADD COLUMN {name} TEXT NULL");
+        }
+    }
+
     private static void Execute(SqliteConnection connection, string sql)
     {
         using var command = connection.CreateCommand();
@@ -146,7 +167,10 @@ public sealed class SqliteJobRepository : IJobRepository
         Phase = reader.IsDBNull(7) ? null : Enum.Parse<JobPhase>(reader.GetString(7)),
         ConstructionStartDate = ReadDate(reader, 8),
         DeliveryStartDate = ReadDate(reader, 9),
-        DeliveryTargetDate = ReadDate(reader, 10)
+        DeliveryTargetDate = ReadDate(reader, 10),
+        ManufacturingStartDate = ReadDate(reader, 11),
+        FinishingStartDate = ReadDate(reader, 12),
+        AssemblyStartDate = ReadDate(reader, 13)
     };
 
     public void Add(Job job)
@@ -155,9 +179,11 @@ public sealed class SqliteJobRepository : IJobRepository
         using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO Jobs (Name, StartDate, EndDate, Completed, PinStartToToday, PinEndToToday,
-                Phase, ConstructionStartDate, DeliveryStartDate, DeliveryTargetDate)
+                Phase, ConstructionStartDate, DeliveryStartDate, DeliveryTargetDate,
+                ManufacturingStartDate, FinishingStartDate, AssemblyStartDate)
             VALUES ($name, $start, $end, $completed, $pinStart, $pinEnd,
-                $phase, $constructionStart, $deliveryStart, $deliveryTarget);
+                $phase, $constructionStart, $deliveryStart, $deliveryTarget,
+                $manufacturingStart, $finishingStart, $assemblyStart);
             """;
         AddJobParameters(command, job);
         command.ExecuteNonQuery();
@@ -169,7 +195,8 @@ public sealed class SqliteJobRepository : IJobRepository
             UPDATE Jobs SET Name = $name, StartDate = $start, EndDate = $end, Completed = $completed,
                 PinStartToToday = $pinStart, PinEndToToday = $pinEnd, Phase = $phase,
                 ConstructionStartDate = $constructionStart, DeliveryStartDate = $deliveryStart,
-                DeliveryTargetDate = $deliveryTarget
+                DeliveryTargetDate = $deliveryTarget, ManufacturingStartDate = $manufacturingStart,
+                FinishingStartDate = $finishingStart, AssemblyStartDate = $assemblyStart
             WHERE Id = $id;
             """;
         AddJobParameters(command, job);
@@ -230,6 +257,9 @@ public sealed class SqliteJobRepository : IJobRepository
         command.Parameters.AddWithValue("$constructionStart", ToDb(job.ConstructionStartDate));
         command.Parameters.AddWithValue("$deliveryStart", ToDb(job.DeliveryStartDate));
         command.Parameters.AddWithValue("$deliveryTarget", ToDb(job.DeliveryTargetDate));
+        command.Parameters.AddWithValue("$manufacturingStart", ToDb(job.ManufacturingStartDate));
+        command.Parameters.AddWithValue("$finishingStart", ToDb(job.FinishingStartDate));
+        command.Parameters.AddWithValue("$assemblyStart", ToDb(job.AssemblyStartDate));
     }
 
     // Dates are stored as ISO 8601 round-trip strings, always read and written culture-independently.

@@ -8,6 +8,8 @@ namespace Scheduler.Application;
 /// <param name="UsesPhases">The job has phases: it shows phase dates instead of an End date, Completed and an end pin.</param>
 /// <param name="HasStartDate">A Prospect has no start yet; it is set when the job moves into Design.</param>
 /// <param name="CanPinStart">A start can follow today only while the job is unphased, a Prospect or in Design.</param>
+/// <param name="HasStep">The step can be chosen only while the job is in Construction.</param>
+/// <param name="HasStepDates">The step dates stay, and can be corrected, after Construction. Each may be empty.</param>
 /// <param name="CanPinEnd">Only unphased jobs have an end pin (phased jobs run to today by themselves), and not once completed.</param>
 public sealed record StageFields(
     bool UsesPhases,
@@ -15,6 +17,8 @@ public sealed record StageFields(
     bool CanPinStart,
     bool CanPinEnd,
     bool HasConstructionStart,
+    bool HasStep,
+    bool HasStepDates,
     bool HasDeliveryStart,
     bool HasFinishedDate)
 {
@@ -28,6 +32,8 @@ public sealed record StageFields(
             CanPinStart: !unphasedDone && stage <= JobStage.Design,
             CanPinEnd: stage == JobStage.NoPhases && !completed,
             HasConstructionStart: stage >= JobStage.Construction,
+            HasStep: stage == JobStage.Construction,
+            HasStepDates: stage >= JobStage.Construction,
             HasDeliveryStart: stage >= JobStage.Delivery,
             HasFinishedDate: stage == JobStage.Finished);
     }

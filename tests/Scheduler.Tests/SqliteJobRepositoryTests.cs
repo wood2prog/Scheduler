@@ -124,7 +124,7 @@ public sealed class SqliteJobRepositoryTests : IDisposable
     {
         var repository = NewRepository();
         repository.Add(Make(name: "phased", start: 1, end: 20, phase: JobPhase.Delivery, completed: true,
-            constructionStart: 5, deliveryStart: 12, target: 18));
+            constructionStart: 5, deliveryStart: 12, target: 18, manufacturing: 7, finishing: 9, assembly: 11));
 
         var job = Assert.Single(repository.GetAll());
 
@@ -132,6 +132,9 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         Assert.Equal(Day(5), job.ConstructionStartDate);
         Assert.Equal(Day(12), job.DeliveryStartDate);
         Assert.Equal(Day(18), job.DeliveryTargetDate);
+        Assert.Equal(Day(7), job.ManufacturingStartDate);
+        Assert.Equal(Day(9), job.FinishingStartDate);
+        Assert.Equal(Day(11), job.AssemblyStartDate);
     }
 
     [Theory]
@@ -204,6 +207,9 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         job.ConstructionStartDate = Day(12);
         job.DeliveryStartDate = Day(15);
         job.DeliveryTargetDate = Day(30);
+        job.ManufacturingStartDate = Day(13);
+        job.FinishingStartDate = Day(14);
+        job.AssemblyStartDate = Day(16);
         repository.Update(job);
 
         var reloaded = repository.GetAll().Single();
@@ -217,6 +223,16 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         Assert.Equal(Day(12), reloaded.ConstructionStartDate);
         Assert.Equal(Day(15), reloaded.DeliveryStartDate);
         Assert.Equal(Day(30), reloaded.DeliveryTargetDate);
+        Assert.Equal(Day(13), reloaded.ManufacturingStartDate);
+        Assert.Equal(Day(14), reloaded.FinishingStartDate);
+        Assert.Equal(Day(16), reloaded.AssemblyStartDate);
+
+        reloaded.ManufacturingStartDate = reloaded.FinishingStartDate = reloaded.AssemblyStartDate = null;
+        repository.Update(reloaded);
+        reloaded = repository.GetAll().Single();
+        Assert.Null(reloaded.ManufacturingStartDate);
+        Assert.Null(reloaded.FinishingStartDate);
+        Assert.Null(reloaded.AssemblyStartDate);
     }
 
     [Fact]
@@ -394,7 +410,7 @@ public sealed class SqliteJobRepositoryTests : IDisposable
     {
         NewRepository();
 
-        Assert.Equal(1, UserVersion());
+        Assert.Equal(2, UserVersion());
     }
 
     [Fact]
@@ -404,7 +420,7 @@ public sealed class SqliteJobRepositoryTests : IDisposable
 
         NewRepository();
 
-        Assert.Equal(1, UserVersion());
+        Assert.Equal(2, UserVersion());
         Assert.Contains("DeliveryTargetDate", ColumnNames());
     }
 
@@ -415,7 +431,7 @@ public sealed class SqliteJobRepositoryTests : IDisposable
 
         var reopened = NewRepository();
 
-        Assert.Equal(1, UserVersion());
+        Assert.Equal(2, UserVersion());
         Assert.Equal("kept", Assert.Single(reopened.GetAll()).Name);
     }
 
@@ -429,7 +445,8 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         foreach (var expected in new[]
         {
             "Id", "Name", "StartDate", "EndDate", "Completed", "PinStartToToday", "PinEndToToday",
-            "Phase", "ConstructionStartDate", "DeliveryStartDate", "DeliveryTargetDate"
+            "Phase", "ConstructionStartDate", "DeliveryStartDate", "DeliveryTargetDate",
+            "ManufacturingStartDate", "FinishingStartDate", "AssemblyStartDate"
         })
         {
             Assert.Contains(expected, columns);
@@ -494,6 +511,44 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         Assert.True(pinned.PinStartToToday);
         Assert.True(pinned.PinEndToToday);
         Assert.All(jobs, j => Assert.Null(j.Phase));
+    }
+
+    // The schema of versions 1.4 and 1.5.
+    private const string Version1 = """
+        CREATE TABLE Jobs (
+            Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, StartDate TEXT NOT NULL, EndDate TEXT NOT NULL,
+            Completed INTEGER NOT NULL DEFAULT 0, PinStartToToday INTEGER NOT NULL DEFAULT 0,
+            PinEndToToday INTEGER NOT NULL DEFAULT 0, Phase TEXT NULL, ConstructionStartDate TEXT NULL,
+            DeliveryStartDate TEXT NULL, DeliveryTargetDate TEXT NULL
+        );
+        INSERT INTO Jobs (Name, StartDate, EndDate, Phase, ConstructionStartDate)
+        VALUES ('floor', '2026-10-02T00:00:00.0000000', '2026-10-09T00:00:00.0000000', 'Construction', '2026-10-04T00:00:00.0000000');
+        PRAGMA user_version = 1;
+        """;
+
+    [Fact]
+    public void Version1_GetsEmptyStepDates()
+    {
+        Execute(Version1);
+
+        var job = Assert.Single(NewRepository().GetAll());
+
+        Assert.Equal(2, UserVersion());
+        Assert.True(job.HasSameValues(Make(id: 1, name: "floor", phase: JobPhase.Construction, start: 1, end: 8, constructionStart: 3)));
+    }
+
+    [Fact]
+    public void AFailedUpgrade_LeavesTheDatabaseAsItWas()
+    {
+        // The second of the three new columns is already there, so adding it fails halfway.
+        Execute(Version1 + "ALTER TABLE Jobs ADD COLUMN FinishingStartDate TEXT NULL;");
+
+        Assert.Throws<SqliteException>(NewRepository);
+
+        Assert.Equal(1, UserVersion());
+        Assert.DoesNotContain("ManufacturingStartDate", ColumnNames());
+        Execute("ALTER TABLE Jobs DROP COLUMN FinishingStartDate");
+        Assert.Equal("floor", Assert.Single(NewRepository().GetAll()).Name);
     }
 
     [Fact]

@@ -28,6 +28,12 @@ internal sealed class JobEditorPanel : TableLayoutPanel
     private readonly DateTimePicker _deliveryStartPicker;
     private readonly DateTimePicker _finishedPicker;
     private readonly DateTimePicker _deliveryTargetPicker;
+    private readonly TableLayoutPanel _stepsPanel;
+    private readonly Label _stepLabel;
+    private readonly ComboBox _stepComboBox;
+    private readonly DateTimePicker _manufacturingStartPicker;
+    private readonly DateTimePicker _finishingStartPicker;
+    private readonly DateTimePicker _assemblyStartPicker;
 
     // The job being edited (null when adding). All form fields work on _draft, a copy, so that
     // changing the phase can restamp dates and the form simply reloads from it. Saving stores the
@@ -94,10 +100,40 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         var phaseDatesTitle = new Label { Text = "Phase dates", AutoSize = true, Margin = new Padding(3, 0, 3, 3) };
         _phaseDatesPanel.Controls.Add(phaseDatesTitle, 0, 0);
         _phaseDatesPanel.SetColumnSpan(phaseDatesTitle, 2);
-        AddPhaseDateRow(1, "Construction starts", _constructionStartPicker);
-        AddPhaseDateRow(2, "Delivery starts", _deliveryStartPicker);
-        AddPhaseDateRow(3, "Finished on", _finishedPicker);
-        AddPhaseDateRow(4, "Delivery target", _deliveryTargetPicker);
+        AddRow(_phaseDatesPanel, 1, new Label { Text = "Construction starts" }, _constructionStartPicker);
+        AddRow(_phaseDatesPanel, 2, new Label { Text = "Delivery starts" }, _deliveryStartPicker);
+        AddRow(_phaseDatesPanel, 3, new Label { Text = "Finished on" }, _finishedPicker);
+        AddRow(_phaseDatesPanel, 4, new Label { Text = "Delivery target" }, _deliveryTargetPicker);
+
+        _stepLabel = new Label { Text = "Step" };
+        _stepComboBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 110,
+            Margin = new Padding(3, 3, 3, 6)
+        };
+        _stepComboBox.SetOptions(Enum.GetValues<ConstructionStep>()
+            .Select(step => new ComboOption<ConstructionStep>(StepNames.Of(step), step)).ToArray());
+        _stepComboBox.SelectedIndexChanged += StepComboBox_SelectedIndexChanged;
+        _manufacturingStartPicker = CreateStepDatePicker();
+        _finishingStartPicker = CreateStepDatePicker();
+        _assemblyStartPicker = CreateStepDatePicker();
+
+        // Shown from Construction on. An unticked date means the step was skipped or not reached.
+        _stepsPanel = new TableLayoutPanel
+        {
+            AutoSize = true,
+            ColumnCount = 2,
+            Margin = new Padding(15, 0, 0, 0),
+            Visible = false
+        };
+        var stepsTitle = new Label { Text = "Construction steps", AutoSize = true, Margin = new Padding(3, 0, 3, 3) };
+        _stepsPanel.Controls.Add(stepsTitle, 0, 0);
+        _stepsPanel.SetColumnSpan(stepsTitle, 2);
+        AddRow(_stepsPanel, 1, _stepLabel, _stepComboBox);
+        AddRow(_stepsPanel, 2, new Label { Text = "Manufacturing starts" }, _manufacturingStartPicker);
+        AddRow(_stepsPanel, 3, new Label { Text = "Finishing starts" }, _finishingStartPicker);
+        AddRow(_stepsPanel, 4, new Label { Text = "Final assembly starts" }, _assemblyStartPicker);
 
         _saveButton = new Button { Text = "Add Job", AutoSize = true };
         _saveButton.Click += SaveButton_Click;
@@ -142,6 +178,7 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         optionsPanel.Controls.Add(_pinEndCheckBox);
         optionsPanel.Controls.Add(_completedCheckBox);
         datePanel.Controls.Add(optionsPanel);
+        datePanel.Controls.Add(_stepsPanel);
 
         RowStyles.Add(new RowStyle(SizeType.AutoSize));
         RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -235,10 +272,20 @@ internal sealed class JobEditorPanel : TableLayoutPanel
     private static DateTimePicker CreateDatePicker() =>
         new() { Format = DateTimePickerFormat.Short, Width = 110, Margin = new Padding(3, 3, 3, 6) };
 
-    private void AddPhaseDateRow(int row, string label, DateTimePicker picker)
+    private DateTimePicker CreateStepDatePicker()
     {
-        _phaseDatesPanel.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, 0, row);
-        _phaseDatesPanel.Controls.Add(picker, 1, row);
+        var picker = CreateDatePicker();
+        picker.ShowCheckBox = true;
+        picker.ValueChanged += StepDatePicker_ValueChanged;
+        return picker;
+    }
+
+    private static void AddRow(TableLayoutPanel panel, int row, Label label, Control control)
+    {
+        label.AutoSize = true;
+        label.Margin = new Padding(3, 7, 3, 3);
+        panel.Controls.Add(label, 0, row);
+        panel.Controls.Add(control, 1, row);
     }
 
     private void SaveButton_Click(object? sender, EventArgs e)
@@ -348,6 +395,33 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         LoadDraftIntoControls();
     }
 
+    private void StepComboBox_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        ReadControlsInto(_draft);
+        _jobService.ChangeStep(_draft, _stepComboBox.GetSelectedValue<ConstructionStep>());
+        LoadDraftIntoControls();
+    }
+
+    // The step follows from the dates, so the dropdown is kept in step with them.
+    private void StepDatePicker_ValueChanged(object? sender, EventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var current = _draft.Clone();
+        ReadControlsInto(current);
+        _loading = true;
+        _stepComboBox.SelectValue(JobPhases.GetStep(current));
+        _loading = false;
+    }
+
     private void LoadDraftIntoControls()
     {
         _loading = true;
@@ -364,12 +438,24 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         _constructionStartPicker.Value = (_draft.ConstructionStartDate ?? today).Date;
         _deliveryStartPicker.Value = (_draft.DeliveryStartDate ?? today).Date;
         _finishedPicker.Value = (_draft.Phase is not null && _draft.Completed ? _draft.EndDate : today).Date;
-        _deliveryTargetPicker.Value = (_draft.DeliveryTargetDate ?? today).Date;
-        _deliveryTargetPicker.Checked = _draft.DeliveryTargetDate is not null;
+        LoadOptionalDate(_deliveryTargetPicker, _draft.DeliveryTargetDate);
+
+        _stepComboBox.SelectValue(JobPhases.GetStep(_draft));
+        LoadOptionalDate(_manufacturingStartPicker, _draft.ManufacturingStartDate);
+        LoadOptionalDate(_finishingStartPicker, _draft.FinishingStartDate);
+        LoadOptionalDate(_assemblyStartPicker, _draft.AssemblyStartDate);
 
         _loading = false;
         UpdateDateControls();
     }
+
+    private static void LoadOptionalDate(DateTimePicker picker, DateTime? date)
+    {
+        picker.Value = (date ?? DateTime.Today).Date;
+        picker.Checked = date is not null;
+    }
+
+    private static DateTime? ReadOptionalDate(DateTimePicker picker) => picker.Checked ? picker.Value.Date : null;
 
     // Copies what the user has entered into the draft (or a copy of it). Phase and Completed of a phased job are only
     // changed through the Phase dropdown, never read from here.
@@ -398,6 +484,13 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             draft.ConstructionStartDate = _constructionStartPicker.Value.Date;
         }
 
+        if (fields.HasStepDates)
+        {
+            draft.ManufacturingStartDate = ReadOptionalDate(_manufacturingStartPicker);
+            draft.FinishingStartDate = ReadOptionalDate(_finishingStartPicker);
+            draft.AssemblyStartDate = ReadOptionalDate(_assemblyStartPicker);
+        }
+
         if (fields.HasDeliveryStart)
         {
             draft.DeliveryStartDate = _deliveryStartPicker.Value.Date;
@@ -408,7 +501,7 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             draft.EndDate = _finishedPicker.Value.Date;
         }
 
-        draft.DeliveryTargetDate = _deliveryTargetPicker.Checked ? _deliveryTargetPicker.Value.Date : null;
+        draft.DeliveryTargetDate = ReadOptionalDate(_deliveryTargetPicker);
     }
 
     // A pinned date follows today, so its calendar is snapped to today and locked. Once an
@@ -418,12 +511,22 @@ internal sealed class JobEditorPanel : TableLayoutPanel
     // pinned while still in Prospect or Design; the phase date pickers enable as phases are reached.
     private void UpdateDateControls()
     {
+        // While a job is being loaded the controls are a mix of two jobs, and a pin could move the
+        // start of a completed job to today. It runs again once everything is loaded.
+        if (_loading)
+        {
+            return;
+        }
+
         var fields = StageFields.For(_stageComboBox.GetSelectedValue<JobStage>(), _completedCheckBox.Checked);
 
         _completedCheckBox.Visible = !fields.UsesPhases;
         _pinEndCheckBox.Visible = !fields.UsesPhases;
         _endCalendarContainer.Visible = !fields.UsesPhases;
         _phaseDatesPanel.Visible = fields.UsesPhases;
+        _stepsPanel.Visible = fields.HasStepDates;
+        _stepLabel.Visible = fields.HasStep;
+        _stepComboBox.Visible = fields.HasStep;
 
         _pinStartCheckBox.Enabled = fields.CanPinStart;
         _pinEndCheckBox.Enabled = fields.CanPinEnd;

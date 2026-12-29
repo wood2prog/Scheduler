@@ -50,7 +50,8 @@ Pick a job's **Phase** from the dropdown in the edit panel: *No phases* (the pla
 - New jobs start as a **Prospect**: a placeholder with no bar on the chart, only an optional **delivery target** (shown as a gold diamond on that day).
 - Moving to **Design** sets the job's start to today. Moving forward again stamps today as the start of **Construction**, then **Delivery**; **Finished** sets the end date. An unfinished job's bar always runs through today.
 - Moving *back* a phase clears the dates of the phase(s) you left, so the earlier phase runs on up to today again.
-- Bars are drawn in phase colors (Design blue, Construction orange, Delivery green). Delivery time past the delivery target is dark red. Finished jobs are faded.
+- While a job is in **Construction**, its **Step** can be set: *Released*, *Manufacturing*, *Finishing* or *Final assembly*. Entering Construction means Released. Choosing a later step stamps today's date on it (steps can be skipped), and going back clears the dates of the later steps. The dates can be corrected under **Construction steps**; the step is always the latest one with a date.
+- Bars are drawn in phase colors (Design blue, Construction orange, darker with each step, Delivery green). Delivery time past the delivery target is dark red. Finished jobs are faded.
 - Every phase date can be edited in the **Phase dates** pickers, or by dragging the seam between two phases on the chart. Dates are not validated beyond keeping a drag inside its neighbouring phases, so you can create inconsistent dates if you want to.
 - Jobs without phases are left alone; choose a phase to convert one, then drag the seams into place.
 
