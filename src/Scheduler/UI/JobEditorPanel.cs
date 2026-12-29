@@ -36,6 +36,10 @@ internal sealed class JobEditorPanel : TableLayoutPanel
     private Job _draft = new();
     private bool _loading;
 
+    // What the form held right after loading a job, to tell whether the user has edited it since.
+    private Job _unedited = new();
+    private string _uneditedName = "";
+
     /// <summary>Raised after a job was added, updated or deleted.</summary>
     public event Action? JobsChanged;
 
@@ -156,9 +160,54 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         _editingJob = job;
         _draft = job.Clone();
         LoadDraftIntoControls();
+        _unedited = _draft.Clone();
+        ReadControlsInto(_unedited);
+        _uneditedName = _nameTextBox.Text;
         _saveButton.Text = "Save";
         _cancelButton.Enabled = true;
         _deleteButton.Enabled = true;
+    }
+
+    // The name is also compared as typed, since reading it trims a space the user may be about to
+    // type past.
+    private bool HasEdits()
+    {
+        var current = _draft.Clone();
+        ReadControlsInto(current);
+        return !current.HasSameValues(_unedited) || _nameTextBox.Text != _uneditedName;
+    }
+
+    /// <summary>
+    /// Call after the jobs were reloaded: if the open job was changed or deleted outside the app,
+    /// shows that, unless the user has edits in progress (or is adding a job). Those are left
+    /// alone, and saving them reports the conflict.
+    /// </summary>
+    public void ShowOutsideChanges()
+    {
+        if (_editingJob is not { Stored: { } stored } || HasEdits())
+        {
+            return;
+        }
+
+        if (_jobService.GetLoadedJob(_editingJob.Id) is not { } job)
+        {
+            EndEdit();
+        }
+        else if (!job.Stored!.HasSameValues(stored))
+        {
+            BeginEdit(job);
+        }
+    }
+
+    // Leaves the user's version for the stored one.
+    private void LoadNewerVersion(int id)
+    {
+        EndEdit();
+        JobsChanged?.Invoke();
+        if (_jobService.GetLoadedJob(id) is { } job)
+        {
+            BeginEdit(job);
+        }
     }
 
     private void EndEdit()
@@ -200,7 +249,7 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             return;
         }
 
-        ReadControlsIntoDraft();
+        ReadControlsInto(_draft);
 
         // Phased jobs get no ordering checks: their dates can be edited freely.
         if (_draft.Phase is null && _draft.EndDate.Date < _draft.StartDate.Date)
@@ -209,17 +258,45 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             return;
         }
 
-        if (_editingJob is not null)
-        {
-            _jobService.UpdateJob(_draft);
-        }
-        else
+        if (_editingJob is null)
         {
             _jobService.AddJob(_draft);
+        }
+        else if (!TrySaveEdits())
+        {
+            return;
         }
 
         EndEdit();
         JobsChanged?.Invoke();
+    }
+
+    // False when the user chose to go on editing, or to load the newer version instead (done here).
+    private bool TrySaveEdits()
+    {
+        switch (ConflictDialog.Run(FindForm()!, _draft, () => _jobService.UpdateJob(_draft),
+            "Saving yours replaces that change.", "Save mine anyway"))
+        {
+            case ConflictDialog.Outcome.Done:
+                return true;
+            case ConflictDialog.Outcome.LoadNewer:
+                LoadNewerVersion(_draft.Id);
+                return false;
+            case ConflictDialog.Outcome.Cancelled:
+                return false;
+        }
+
+        var addButton = new TaskDialogButton("Add it back");
+        var discardButton = new TaskDialogButton("Discard my changes");
+        var choice = ConflictDialog.Ask(FindForm()!, $"\"{_draft.Name}\" is no longer in the schedule",
+            "The job was deleted outside this window. You can add your version back as a new job.",
+            addButton, discardButton, TaskDialogButton.Cancel);
+        if (choice == addButton)
+        {
+            _jobService.AddJob(_draft);
+        }
+
+        return choice != TaskDialogButton.Cancel;
     }
 
     private void DeleteButton_Click(object? sender, EventArgs e)
@@ -236,7 +313,17 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             return;
         }
 
-        _jobService.DeleteJob(job.Id);
+        switch (ConflictDialog.Run(FindForm()!, job, () => _jobService.DeleteJob(job),
+            "Deleting removes the newer version too.", "Delete it anyway"))
+        {
+            case ConflictDialog.Outcome.LoadNewer:
+                LoadNewerVersion(job.Id);
+                return;
+            case ConflictDialog.Outcome.Cancelled:
+                return;
+        }
+
+        // Deleted, or already gone.
         EndEdit();
         JobsChanged?.Invoke();
     }
@@ -256,7 +343,7 @@ internal sealed class JobEditorPanel : TableLayoutPanel
             return;
         }
 
-        ReadControlsIntoDraft();
+        ReadControlsInto(_draft);
         _jobService.ChangeStage(_draft, _stageComboBox.GetSelectedValue<JobStage>());
         LoadDraftIntoControls();
     }
@@ -284,44 +371,44 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         UpdateDateControls();
     }
 
-    // Copies what the user has entered into _draft. Phase and Completed of a phased job are only
+    // Copies what the user has entered into the draft (or a copy of it). Phase and Completed of a phased job are only
     // changed through the Phase dropdown, never read from here.
-    private void ReadControlsIntoDraft()
+    private void ReadControlsInto(Job draft)
     {
-        _draft.Name = _nameTextBox.Text.Trim();
-        _draft.PinStartToToday = _pinStartCheckBox.Checked;
-        _draft.PinEndToToday = _pinEndCheckBox.Checked;
+        draft.Name = _nameTextBox.Text.Trim();
+        draft.PinStartToToday = _pinStartCheckBox.Checked;
+        draft.PinEndToToday = _pinEndCheckBox.Checked;
 
-        if (_draft.Phase is null)
+        if (draft.Phase is null)
         {
-            _draft.StartDate = _startCalendar.SelectionStart.Date;
-            _draft.EndDate = _endCalendar.SelectionStart.Date;
-            _draft.Completed = _completedCheckBox.Checked;
+            draft.StartDate = _startCalendar.SelectionStart.Date;
+            draft.EndDate = _endCalendar.SelectionStart.Date;
+            draft.Completed = _completedCheckBox.Checked;
             return;
         }
 
-        var fields = StageFields.For(JobPhases.GetStage(_draft), _draft.Completed);
+        var fields = StageFields.For(JobPhases.GetStage(draft), draft.Completed);
         if (fields.HasStartDate)
         {
-            _draft.StartDate = _startCalendar.SelectionStart.Date;
+            draft.StartDate = _startCalendar.SelectionStart.Date;
         }
 
         if (fields.HasConstructionStart)
         {
-            _draft.ConstructionStartDate = _constructionStartPicker.Value.Date;
+            draft.ConstructionStartDate = _constructionStartPicker.Value.Date;
         }
 
         if (fields.HasDeliveryStart)
         {
-            _draft.DeliveryStartDate = _deliveryStartPicker.Value.Date;
+            draft.DeliveryStartDate = _deliveryStartPicker.Value.Date;
         }
 
         if (fields.HasFinishedDate)
         {
-            _draft.EndDate = _finishedPicker.Value.Date;
+            draft.EndDate = _finishedPicker.Value.Date;
         }
 
-        _draft.DeliveryTargetDate = _deliveryTargetPicker.Checked ? _deliveryTargetPicker.Value.Date : null;
+        draft.DeliveryTargetDate = _deliveryTargetPicker.Checked ? _deliveryTargetPicker.Value.Date : null;
     }
 
     // A pinned date follows today, so its calendar is snapped to today and locked. Once an

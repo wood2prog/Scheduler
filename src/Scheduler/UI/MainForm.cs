@@ -9,6 +9,8 @@ public sealed class MainForm : Form
     /// <param name="Missing">What there must be enough of, for the "not enough data" message.</param>
     private sealed record ReportKind(JobPhase? Phase, string Missing);
 
+    private const int OutsideChangePollMs = 3000;
+
     private readonly JobService _jobService;
 
     private readonly JobEditorPanel _editor;
@@ -103,7 +105,38 @@ public sealed class MainForm : Form
         Controls.Add(_editor);
         AddAboutButton();
 
-        Load += (_, _) => RefreshJobList();
+        var pollTimer = new System.Windows.Forms.Timer { Interval = OutsideChangePollMs };
+        pollTimer.Tick += (_, _) => PickUpOutsideChanges();
+        Disposed += (_, _) => pollTimer.Dispose();
+
+        Load += (_, _) =>
+        {
+            RefreshJobList();
+            pollTimer.Start();
+        };
+    }
+
+    // Another program (e.g. a script) may change the database while the app is open.
+    private void PickUpOutsideChanges()
+    {
+        // CanFocus is false while a dialog is open over this window; it may be asking about a job.
+        if (_ganttChartPanel.IsDraggingSeam || !CanFocus)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_jobService.HasOutsideChanges())
+            {
+                RefreshJobList();
+            }
+        }
+        catch (Exception)
+        {
+            // Typically the file is locked for a moment (another program, OneDrive). Whatever it
+            // is, a message every few seconds wouldn't help; the next tick tries again.
+        }
     }
 
     // A small logo button in the top-right corner, floating over the editor's (short) name row.
@@ -162,13 +195,21 @@ public sealed class MainForm : Form
 
     private void GanttChartPanel_SeamMoved(Job job, JobPhase phase, DateTime date)
     {
-        _jobService.MovePhaseStart(job, phase, date);
+        var outcome = ConflictDialog.Run(this, job, () => _jobService.MovePhaseStart(job, phase, date),
+            "Saving yours replaces that change.", "Save mine anyway");
+        if (outcome == ConflictDialog.Outcome.Missing)
+        {
+            ConflictDialog.Ask(this, $"\"{job.Name}\" is no longer in the schedule",
+                "The job was deleted outside this window, so the date was not changed.", TaskDialogButton.OK);
+        }
+
         RefreshJobList();
 
         // If this job is open in the editor, reload it so the phase date pickers match the chart.
-        if (_editor.EditingJobId == job.Id)
+        if (outcome == ConflictDialog.Outcome.Done && _editor.EditingJobId == job.Id
+            && _jobService.GetLoadedJob(job.Id) is { } moved)
         {
-            _editor.BeginEdit(job);
+            _editor.BeginEdit(moved);
         }
     }
 
@@ -177,5 +218,6 @@ public sealed class MainForm : Form
         var jobs = _jobService.GetJobs(_sortComboBox.GetSelectedValue<JobSortOrder>(),
             includeCompleted: !_hideCompletedCheckBox.Checked);
         _ganttChartPanel.SetJobs(jobs, _jobService.GetSegments);
+        _editor.ShowOutsideChanges();
     }
 }

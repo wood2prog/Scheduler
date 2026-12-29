@@ -14,6 +14,9 @@ public sealed class JobService
     private readonly IJobRepository _repository;
     private readonly TimeProvider _time;
 
+    // Every job as stored when GetJobs last ran, before pins and before filtering.
+    private IReadOnlyList<Job> _lastLoaded = [];
+
     /// <param name="time">The clock "today" comes from; the system clock unless a test supplies its own.</param>
     public JobService(IJobRepository repository, TimeProvider? time = null)
     {
@@ -25,17 +28,12 @@ public sealed class JobService
 
     public IReadOnlyList<Job> GetJobs(JobSortOrder sortOrder, bool includeCompleted = true)
     {
-        var jobs = _repository.GetAll();
-        if (!includeCompleted)
-        {
-            jobs = jobs.Where(j => !j.Completed).ToList();
-        }
-
+        _lastLoaded = _repository.GetAll();
         var today = Today;
-        foreach (var job in jobs)
-        {
-            ApplyPins(job, today);
-        }
+        var jobs = _lastLoaded
+            .Where(j => includeCompleted || !j.Completed)
+            .Select(j => ForDisplay(j, today))
+            .ToList();
 
         // Prospects have nothing on the timeline yet, so they always sit below scheduled jobs,
         // ordered by delivery target (undated ones last), then by name.
@@ -54,6 +52,30 @@ public sealed class JobService
         };
 
         return sorted.Concat(prospects).ToList();
+    }
+
+    /// <summary>One job as of the last <see cref="GetJobs"/>, whether or not it was filtered out; null if it wasn't there.</summary>
+    public Job? GetLoadedJob(int id) =>
+        _lastLoaded.FirstOrDefault(j => j.Id == id) is { } job ? ForDisplay(job, Today) : null;
+
+    /// <summary>
+    /// Whether the stored jobs differ from what <see cref="GetJobs"/> last returned, i.e. another
+    /// program changed them. Throws if the storage can't be read right now.
+    /// </summary>
+    public bool HasOutsideChanges()
+    {
+        var stored = _repository.GetAll(failFast: true);
+        return stored.Count != _lastLoaded.Count
+            || stored.Zip(_lastLoaded).Any(pair => !pair.First.HasSameValues(pair.Second));
+    }
+
+    // A copy with its pins applied, which remembers the stored version it came from.
+    private static Job ForDisplay(Job stored, DateTime today)
+    {
+        var job = stored.Clone();
+        job.Stored = stored;
+        ApplyPins(job, today);
+        return job;
     }
 
     // Pinned dates track the current day until the job is completed; completing it freezes
@@ -115,15 +137,19 @@ public sealed class JobService
 
     public IReadOnlyList<PhaseSegment> GetSegments(Job job) => JobPhases.GetSegments(job, Today);
 
-    public void MovePhaseStart(Job job, JobPhase phase, DateTime date)
+    // The saving methods below write only if the stored job is still the version this one was
+    // loaded from (Job.Stored). To overwrite after a conflict, set Stored to the conflicting
+    // version the user was told about and save again.
+
+    public SaveResult MovePhaseStart(Job job, JobPhase phase, DateTime date)
     {
         JobPhases.SetPhaseStart(job, phase, date);
-        _repository.Update(job);
+        return UpdateJob(job);
     }
 
     public void AddJob(Job job) => _repository.Add(job);
 
-    public void UpdateJob(Job job) => _repository.Update(job);
+    public SaveResult UpdateJob(Job job) => _repository.Update(job, job.Stored);
 
-    public void DeleteJob(int id) => _repository.Delete(id);
+    public SaveResult DeleteJob(Job job) => _repository.Delete(job.Id, job.Stored);
 }

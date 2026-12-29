@@ -14,7 +14,7 @@ internal sealed class InMemoryJobRepository : IJobRepository
 
     public int UpdateCount { get; private set; }
 
-    public IReadOnlyList<Job> GetAll() => _jobs.Select(TestJobs.Clone).ToList();
+    public IReadOnlyList<Job> GetAll(bool failFast = false) => _jobs.Select(TestJobs.Clone).ToList();
 
     public void Add(Job job)
     {
@@ -23,17 +23,31 @@ internal sealed class InMemoryJobRepository : IJobRepository
         _jobs.Add(stored);
     }
 
-    public void Update(Job job)
+    public SaveResult Update(Job job, Job? expected = null)
     {
         UpdateCount++;
-        var index = _jobs.FindIndex(j => j.Id == job.Id);
-        if (index >= 0)
-        {
-            _jobs[index] = TestJobs.Clone(job);
-        }
+        return WriteIfUnchanged(job.Id, expected, index => _jobs[index] = TestJobs.Clone(job));
     }
 
-    public void Delete(int id) => _jobs.RemoveAll(j => j.Id == id);
+    public SaveResult Delete(int id, Job? expected = null) =>
+        WriteIfUnchanged(id, expected, _jobs.RemoveAt);
+
+    private SaveResult WriteIfUnchanged(int id, Job? expected, Action<int> write)
+    {
+        var index = _jobs.FindIndex(j => j.Id == id);
+        if (index < 0)
+        {
+            return new SaveResult(SaveStatus.Missing);
+        }
+
+        if (expected is not null && !_jobs[index].HasSameValues(expected))
+        {
+            return new SaveResult(SaveStatus.Conflict, TestJobs.Clone(_jobs[index]));
+        }
+
+        write(index);
+        return new SaveResult(SaveStatus.Saved);
+    }
 
     /// <summary>Adds a job and returns it as stored (with its assigned Id).</summary>
     public Job Seed(Job job)

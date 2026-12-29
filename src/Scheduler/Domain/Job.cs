@@ -32,6 +32,27 @@ public sealed class Job
 
     public DateTime? DeliveryTargetDate { get; set; }
 
-    /// <summary>An independent copy. Every field is a value type or string, so a shallow copy is complete, including fields added later.</summary>
+    /// <summary>
+    /// The job exactly as it was read from storage, before pinned or running dates were moved to
+    /// today. Saving compares it with what is stored by then, to notice a change made elsewhere
+    /// in the meantime. Null for a job that was never loaded. Not stored itself.
+    /// </summary>
+    public Job? Stored { get; set; }
+
+    /// <summary>Whether every stored field is equal. Dates compare by day and time only.</summary>
+    public bool HasSameValues(Job other) =>
+        Id == other.Id
+        && Name == other.Name
+        && StartDate == other.StartDate
+        && EndDate == other.EndDate
+        && Completed == other.Completed
+        && PinStartToToday == other.PinStartToToday
+        && PinEndToToday == other.PinEndToToday
+        && Phase == other.Phase
+        && ConstructionStartDate == other.ConstructionStartDate
+        && DeliveryStartDate == other.DeliveryStartDate
+        && DeliveryTargetDate == other.DeliveryTargetDate;
+
+    /// <summary>An independent copy. Every field is a value type or string, so a shallow copy is complete, including fields added later (<see cref="Stored"/> is shared, and never modified).</summary>
     public Job Clone() => (Job)MemberwiseClone();
 }

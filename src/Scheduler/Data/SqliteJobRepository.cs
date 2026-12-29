@@ -23,7 +23,9 @@ public sealed class SqliteJobRepository : IJobRepository
 
     public SqliteJobRepository(string databasePath)
     {
-        _connectionString = $"Data Source={databasePath}";
+        // Without pooling the file is really closed after each use. The chart polls every few
+        // seconds, so a pooled connection would keep it open (and in OneDrive's way) all day.
+        _connectionString = $"Data Source={databasePath};Pooling=False";
         Migrate();
     }
 
@@ -111,35 +113,41 @@ public sealed class SqliteJobRepository : IJobRepository
         return command.ExecuteScalar();
     }
 
-    public IReadOnlyList<Job> GetAll()
+    public IReadOnlyList<Job> GetAll(bool failFast = false)
     {
         var jobs = new List<Job>();
 
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT {SelectColumns} FROM Jobs";
+        if (failFast)
+        {
+            command.CommandTimeout = 1; // seconds to keep retrying a locked database
+        }
 
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            jobs.Add(new Job
-            {
-                Id = reader.GetInt32(0),
-                Name = reader.GetString(1),
-                StartDate = ParseDate(reader.GetString(2)),
-                EndDate = ParseDate(reader.GetString(3)),
-                Completed = reader.GetBoolean(4),
-                PinStartToToday = reader.GetBoolean(5),
-                PinEndToToday = reader.GetBoolean(6),
-                Phase = reader.IsDBNull(7) ? null : Enum.Parse<JobPhase>(reader.GetString(7)),
-                ConstructionStartDate = ReadDate(reader, 8),
-                DeliveryStartDate = ReadDate(reader, 9),
-                DeliveryTargetDate = ReadDate(reader, 10)
-            });
+            jobs.Add(ReadJob(reader));
         }
 
         return jobs;
     }
+
+    private static Job ReadJob(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt32(0),
+        Name = reader.GetString(1),
+        StartDate = ParseDate(reader.GetString(2)),
+        EndDate = ParseDate(reader.GetString(3)),
+        Completed = reader.GetBoolean(4),
+        PinStartToToday = reader.GetBoolean(5),
+        PinEndToToday = reader.GetBoolean(6),
+        Phase = reader.IsDBNull(7) ? null : Enum.Parse<JobPhase>(reader.GetString(7)),
+        ConstructionStartDate = ReadDate(reader, 8),
+        DeliveryStartDate = ReadDate(reader, 9),
+        DeliveryTargetDate = ReadDate(reader, 10)
+    };
 
     public void Add(Job job)
     {
@@ -155,10 +163,8 @@ public sealed class SqliteJobRepository : IJobRepository
         command.ExecuteNonQuery();
     }
 
-    public void Update(Job job)
+    public SaveResult Update(Job job, Job? expected = null) => WriteIfUnchanged(job.Id, expected, command =>
     {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE Jobs SET Name = $name, StartDate = $start, EndDate = $end, Completed = $completed,
                 PinStartToToday = $pinStart, PinEndToToday = $pinEnd, Phase = $phase,
@@ -168,16 +174,47 @@ public sealed class SqliteJobRepository : IJobRepository
             """;
         AddJobParameters(command, job);
         command.Parameters.AddWithValue("$id", job.Id);
-        command.ExecuteNonQuery();
-    }
+    });
 
-    public void Delete(int id)
+    public SaveResult Delete(int id, Job? expected = null) => WriteIfUnchanged(id, expected, command =>
     {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Jobs WHERE Id = $id";
         command.Parameters.AddWithValue("$id", id);
+    });
+
+    // BeginTransaction takes the write lock straight away (BEGIN IMMEDIATE), so no other program
+    // can change the job between the check and the write.
+    private SaveResult WriteIfUnchanged(int id, Job? expected, Action<SqliteCommand> prepareWrite)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        if (ReadOne(connection, transaction, id) is not { } current)
+        {
+            return new SaveResult(SaveStatus.Missing);
+        }
+
+        if (expected is not null && !current.HasSameValues(expected))
+        {
+            return new SaveResult(SaveStatus.Conflict, current);
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        prepareWrite(command);
         command.ExecuteNonQuery();
+        transaction.Commit();
+        return new SaveResult(SaveStatus.Saved);
+    }
+
+    private static Job? ReadOne(SqliteConnection connection, SqliteTransaction transaction, int id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {SelectColumns} FROM Jobs WHERE Id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadJob(reader) : null;
     }
 
     // The parameters shared by Add and Update.

@@ -67,6 +67,8 @@ public sealed class GanttChartPanel : Panel
     private DateTime _dragDate;
     private bool _suppressClick;
 
+    public bool IsDraggingSeam => _dragSeam is not null;
+
     private GanttLayout CurrentLayout => new(_rangeStart, _hScrollBar.Value, _vScrollBar.Value,
         ClientSize, _vScrollBar.Width, _hScrollBar.Height, _jobs.Count);
 
@@ -99,6 +101,7 @@ public sealed class GanttChartPanel : Panel
         // Keep the user's place across refreshes (e.g. after dragging a seam): remember the
         // first visible day by date, since the range start moves when the data changes.
         var firstVisibleDay = _rangeStart.AddDays(_hScrollBar.Value / DayWidth);
+        int withinDay = _hScrollBar.Value % DayWidth;
         int verticalOffset = _vScrollBar.Value;
 
         _jobs = jobs;
@@ -143,7 +146,7 @@ public sealed class GanttChartPanel : Panel
         }
 
         ApplyRange();
-        _hScrollBar.Value = Math.Clamp((firstVisibleDay - _rangeStart).Days * DayWidth, 0,
+        _hScrollBar.Value = Math.Clamp((firstVisibleDay - _rangeStart).Days * DayWidth + withinDay, 0,
             Math.Max(0, _hScrollBar.Maximum - _hScrollBar.LargeChange + 1));
         _vScrollBar.Value = Math.Clamp(verticalOffset, 0,
             Math.Max(0, _vScrollBar.Maximum - _vScrollBar.LargeChange + 1));

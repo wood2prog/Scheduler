@@ -423,6 +423,118 @@ public class JobServiceTests
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Local;
     }
 
+    // ---- changes made by another program ---------------------------------------------------
+
+    private void ChangeOutside(int id, Action<Job> change)
+    {
+        var job = _repository.Get(id);
+        change(job);
+        _repository.Update(job);
+    }
+
+    private Job SeedPinnedAndRunning() => Seed(phase: JobPhase.Design, start: Ago(9), end: Ago(6), pinStart: true);
+
+    [Fact]
+    public void HasOutsideChanges_IsFalseRightAfterLoading_EvenWithPinnedAndHiddenJobs()
+    {
+        SeedPinnedAndRunning();
+        Seed("done", completed: true);
+
+        _service.GetJobs(JobSortOrder.Name, includeCompleted: false);
+
+        Assert.False(_service.HasOutsideChanges());
+    }
+
+    [Fact]
+    public void HasOutsideChanges_NoticesAnEditAnAddAndADelete_UntilReloaded()
+    {
+        var stored = Seed("a");
+
+        void AssertNoticed()
+        {
+            Assert.True(_service.HasOutsideChanges());
+            _service.GetJobs(JobSortOrder.Name);
+            Assert.False(_service.HasOutsideChanges());
+        }
+
+        _service.GetJobs(JobSortOrder.Name);
+        ChangeOutside(stored.Id, j => j.DeliveryTargetDate = Ahead(3));
+        AssertNoticed();
+        Seed("b");
+        AssertNoticed();
+        _repository.Delete(stored.Id);
+        AssertNoticed();
+    }
+
+    [Fact]
+    public void GetLoadedJob_FindsAHiddenJob_WithPinsAppliedAndTheStoredVersion()
+    {
+        var running = SeedPinnedAndRunning();
+        var done = Seed("done", completed: true);
+        _service.GetJobs(JobSortOrder.Name, includeCompleted: false);
+
+        Assert.Equal("done", _service.GetLoadedJob(done.Id)!.Name);
+        Assert.Null(_service.GetLoadedJob(999));
+        var job = _service.GetLoadedJob(running.Id)!;
+        Assert.Equal(Today, job.EndDate);
+        Assert.Equal(Ago(6), job.Stored!.EndDate);
+    }
+
+    [Fact]
+    public void Saving_APinnedRunningJob_IsNotAConflict()
+    {
+        SeedPinnedAndRunning();
+        var job = _service.GetJobs(JobSortOrder.Name).Single().Clone();
+        job.Name = "after";
+
+        Assert.Equal(SaveStatus.Saved, _service.UpdateJob(job).Status);
+        Assert.Equal("after", _repository.Get(job.Id).Name);
+    }
+
+    [Fact]
+    public void Saving_OverAnOutsideChange_WritesNothing_UntilTheUserInsists()
+    {
+        var stored = SeedPinnedAndRunning();
+        var job = _service.GetJobs(JobSortOrder.Name).Single();
+        ChangeOutside(stored.Id, j => j.Name = "theirs");
+        job.Name = "mine";
+
+        var result = _service.UpdateJob(job);
+
+        Assert.Equal(SaveStatus.Conflict, result.Status);
+        Assert.Equal("theirs", result.Current!.Name);
+        Assert.Equal("theirs", _repository.Get(stored.Id).Name);
+
+        job.Stored = result.Current;
+        Assert.Equal(SaveStatus.Saved, _service.UpdateJob(job).Status);
+        Assert.Equal("mine", _repository.Get(stored.Id).Name);
+    }
+
+    [Fact]
+    public void MovingASeam_AndDeleting_AlsoStopAtAnOutsideChange()
+    {
+        var stored = Seed(phase: JobPhase.Construction, start: Ago(9), constructionStart: Ago(5));
+        var job = _service.GetJobs(JobSortOrder.Name).Single();
+        ChangeOutside(stored.Id, j => j.DeliveryTargetDate = Ahead(9));
+
+        Assert.Equal(SaveStatus.Conflict, _service.MovePhaseStart(job, JobPhase.Construction, Ago(7)).Status);
+        Assert.Equal(SaveStatus.Conflict, _service.DeleteJob(job).Status);
+
+        Assert.Equal(Ago(5), _repository.Get(stored.Id).ConstructionStartDate);
+    }
+
+    [Fact]
+    public void SavingOrDeleting_AJobThatIsGone_ReportsItMissing()
+    {
+        var stored = Seed();
+        var job = _service.GetJobs(JobSortOrder.Name).Single();
+        _repository.Delete(stored.Id);
+
+        Assert.Equal(SaveStatus.Missing, _service.UpdateJob(job).Status);
+        Assert.Equal(SaveStatus.Missing, _service.DeleteJob(job).Status);
+        Assert.Empty(_repository.GetAll());
+    }
+
     // ---- plain pass-throughs -------------------------------------------------------------
 
     [Fact]
@@ -451,7 +563,7 @@ public class JobServiceTests
         var stored = Seed("doomed");
         Seed("kept");
 
-        _service.DeleteJob(stored.Id);
+        _service.DeleteJob(stored);
 
         Assert.Equal("kept", Assert.Single(_repository.GetAll()).Name);
     }

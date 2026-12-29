@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Scheduler.Application;
 using Scheduler.Data;
 using Scheduler.Domain;
 using static Scheduler.Tests.Support.TestJobs;
@@ -287,6 +288,80 @@ public sealed class SqliteJobRepositoryTests : IDisposable
         repository.Delete(999);
 
         Assert.Single(repository.GetAll());
+    }
+
+    // ---- checking for outside changes ----------------------------------------------------
+
+    [Fact]
+    public void Update_WithAnExpectedVersion_WritesOnlyWhileItIsStillStored()
+    {
+        var repository = NewRepository();
+        repository.Add(Make(name: "a", phase: JobPhase.Design, target: 9));
+        var loaded = repository.GetAll().Single();
+
+        var mine = loaded.Clone();
+        mine.Name = "mine";
+        Assert.Equal(SaveStatus.Saved, repository.Update(mine, loaded).Status);
+
+        // "loaded" is now out of date.
+        mine.Name = "again";
+        var result = repository.Update(mine, loaded);
+
+        Assert.Equal(SaveStatus.Conflict, result.Status);
+        Assert.Equal("mine", result.Current!.Name);
+        Assert.Equal("mine", repository.GetAll().Single().Name);
+    }
+
+    [Fact]
+    public void Delete_WithAnExpectedVersion_DeletesOnlyWhileItIsStillStored()
+    {
+        var repository = NewRepository();
+        repository.Add(Make(name: "a"));
+        var loaded = repository.GetAll().Single();
+        Execute("UPDATE Jobs SET DeliveryTargetDate = '2026-10-20T00:00:00.0000000'");
+
+        Assert.Equal(SaveStatus.Conflict, repository.Delete(loaded.Id, loaded).Status);
+        Assert.Equal(SaveStatus.Saved, repository.Delete(loaded.Id, repository.GetAll().Single()).Status);
+        Assert.Equal(SaveStatus.Missing, repository.Delete(loaded.Id, loaded).Status);
+    }
+
+    [Fact]
+    public void SameDayStoredWithAnOffset_IsNotAConflict()
+    {
+        // The app writes a day with or without the local UTC offset, depending on where it came from.
+        var repository = NewRepository();
+        repository.Add(Make(name: "a", start: 0));
+        var loaded = repository.GetAll().Single();
+        var local = DateTime.SpecifyKind(Day(0), DateTimeKind.Local).ToString("O");
+        Execute($"UPDATE Jobs SET StartDate = '{local}'");
+
+        Assert.Equal(SaveStatus.Saved, repository.Update(loaded.Clone(), loaded).Status);
+    }
+
+    [Fact]
+    public void GetAll_FailingFast_GivesUpOnALockedDatabaseSoon()
+    {
+        var repository = NewRepository();
+        using var other = new SqliteConnection($"Data Source={_path};Pooling=False");
+        other.Open();
+        using var command = other.CreateCommand();
+        command.CommandText = "BEGIN EXCLUSIVE";
+        command.ExecuteNonQuery();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Throws<SqliteException>(() => repository.GetAll(failFast: true));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}"); // the default is 30
+    }
+
+    [Fact]
+    public void TheFile_IsNotKeptOpenBetweenCalls()
+    {
+        var repository = NewRepository();
+        repository.Add(Make());
+        repository.GetAll();
+
+        using var exclusive = new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     // ---- persistence and migration -------------------------------------------------------
