@@ -19,6 +19,7 @@ public class ViewSettingsTests : IDisposable
     [InlineData(JobSortOrder.StartDate, false)]
     [InlineData(JobSortOrder.EndDate, true)]
     [InlineData(JobSortOrder.Name, true)]
+    [InlineData(JobSortOrder.Progress, false)]
     public void RoundTrips(JobSortOrder order, bool hide)
     {
         Assert.True(new ViewSettings(order, hide).TrySave(FilePath));

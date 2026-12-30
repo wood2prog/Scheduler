@@ -6,7 +6,10 @@ public enum JobSortOrder
 {
     StartDate,
     EndDate,
-    Name
+    Name,
+
+    /// <summary>Furthest through the shop first: finished, delivery, the construction steps backwards, design.</summary>
+    Progress
 }
 
 public sealed class JobService
@@ -48,6 +51,10 @@ public sealed class JobService
         {
             JobSortOrder.EndDate => scheduled.OrderBy(j => j.EndDate),
             JobSortOrder.Name => scheduled.OrderBy(j => j.Name, StringComparer.CurrentCultureIgnoreCase),
+            JobSortOrder.Progress => scheduled
+                .OrderByDescending(JobPhases.GetProgress)
+                .ThenBy(j => JobPhases.GetProgressDate(j).Date)
+                .ThenBy(j => j.Name, StringComparer.CurrentCultureIgnoreCase),
             _ => scheduled.OrderBy(j => j.StartDate)
         };
 

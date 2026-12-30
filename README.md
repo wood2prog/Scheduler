@@ -36,7 +36,7 @@ The xUnit project in `tests/Scheduler.Tests` covers the phase rules, report stat
 ## Usage
 
 - The main window shows a Gantt chart with one row per job and one column per day. Each job is drawn as a colored bar spanning its start-to-end days; completed jobs render as a gray hatched bar instead. The date header and job-name column stay pinned while the chart scrolls horizontally/vertically.
-- Use the **Sort by** dropdown to order jobs by start date, end date, or name.
+- Use the **Sort by** dropdown to order jobs by start date, end date, name, or progress. **Progress** puts the jobs furthest through the shop at the top: finished, Delivery, the Construction steps from Final Assembly back to Released, Design, jobs without phases, then Prospects. Jobs at the same point are ordered by when they got there.
 - Enter a job name, click a start day and an end day on the inline calendars, and click **Add Job** to create a new job.
 - Click a job's bar (or name) in the chart to load it into the edit panel, where you can change its name, dates, and **Completed** flag. Click **Save** to persist the changes and update the chart, or **Cancel** to discard them. Click **Delete Job** to remove the loaded job (with a confirmation prompt).
 - Check **Pin start to today** and/or **Pin end to today** to have that date follow the current day: each time the app opens, the pinned date moves to today (its calendar is locked while pinned). Once **Completed** is checked, pins stop applying and the job keeps whatever start and end dates it had at that point.

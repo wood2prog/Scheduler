@@ -56,7 +56,8 @@ public sealed class MainForm : Form
         _sortComboBox.SetOptions(
             new ComboOption<JobSortOrder>("Start Date", JobSortOrder.StartDate),
             new ComboOption<JobSortOrder>("End Date", JobSortOrder.EndDate),
-            new ComboOption<JobSortOrder>("Name", JobSortOrder.Name));
+            new ComboOption<JobSortOrder>("Name", JobSortOrder.Name),
+            new ComboOption<JobSortOrder>("Progress", JobSortOrder.Progress));
 
         var viewSettings = ViewSettings.Load(ViewSettingsPath);
         _sortComboBox.SelectValue(viewSettings.SortOrder);

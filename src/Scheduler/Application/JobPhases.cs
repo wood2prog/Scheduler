@@ -155,6 +155,47 @@ public static class JobPhases
         : ConstructionStep.Released;
 
     /// <summary>
+    /// How far through the shop a job is, for sorting; higher is further along. Any completed job
+    /// counts as finished. An unfinished job without phases has no known progress, so it ranks
+    /// below Design.
+    /// </summary>
+    public static int GetProgress(Job job)
+    {
+        const int stepCount = (int)ConstructionStep.FinalAssembly + 1;
+        var stage = job.Completed ? JobStage.Finished : GetStage(job);
+        return stage switch
+        {
+            JobStage.Prospect => 0,
+            JobStage.NoPhases => 1,
+            JobStage.Design => 2,
+            JobStage.Construction => 3 + (int)GetStep(job),
+            JobStage.Delivery => 3 + stepCount,
+            _ => 4 + stepCount
+        };
+    }
+
+    /// <summary>
+    /// Orders jobs with equal <see cref="GetProgress"/>, earliest first: when the job entered the
+    /// stage or step it is in, or its end date if it is finished or has no phases.
+    /// </summary>
+    public static DateTime GetProgressDate(Job job)
+    {
+        if (job.Completed || job.Phase is null)
+        {
+            return job.EndDate;
+        }
+
+        var entered = job.Phase switch
+        {
+            JobPhase.Construction => job.AssemblyStartDate ?? job.FinishingStartDate
+                ?? job.ManufacturingStartDate ?? job.ConstructionStartDate,
+            JobPhase.Delivery => job.DeliveryStartDate,
+            _ => null
+        };
+        return entered ?? job.StartDate;
+    }
+
+    /// <summary>
     /// Moves a job in Construction to another step. The step gets today's date unless it already
     /// has one, and the dates of the steps after it are cleared. Steps skipped stay without a date.
     /// </summary>

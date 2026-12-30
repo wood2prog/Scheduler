@@ -59,6 +59,7 @@ public class JobServiceTests
     [InlineData(JobSortOrder.StartDate)]
     [InlineData(JobSortOrder.EndDate)]
     [InlineData(JobSortOrder.Name)]
+    [InlineData(JobSortOrder.Progress)]
     public void GetJobs_PutsProspectsLast_ByDeliveryTargetThenName(JobSortOrder order)
     {
         _repository.Seed(new Job { Name = "undatedB", Phase = JobPhase.Prospect, StartDate = Ago(30), EndDate = Ago(30) });
@@ -94,6 +95,41 @@ public class JobServiceTests
         var names = _service.GetJobs(JobSortOrder.Name).Select(j => j.Name);
 
         Assert.Equal(["alpha", "bravo", "charlie"], names);
+    }
+
+    [Fact]
+    public void GetJobs_SortsByProgress_FurthestAlongFirst()
+    {
+        Seed("prospect", phase: JobPhase.Prospect);
+        Seed("unphased");
+        // An older app version can leave step dates on a job in Design; they must not count.
+        Seed("design", phase: JobPhase.Design).AssemblyStartDate = Ago(3);
+        Seed("released", phase: JobPhase.Construction, constructionStart: Ago(4));
+        Seed("manufacturing", phase: JobPhase.Construction, constructionStart: Ago(4)).ManufacturingStartDate = Ago(3);
+        Seed("finishing", phase: JobPhase.Construction, constructionStart: Ago(4)).FinishingStartDate = Ago(2);
+        Seed("assembly", phase: JobPhase.Construction, constructionStart: Ago(4)).AssemblyStartDate = Ago(1);
+        Seed("delivery", phase: JobPhase.Delivery, constructionStart: Ago(4), deliveryStart: Ago(1));
+        Seed("finished", start: Ago(20), end: Ago(6), phase: JobPhase.Delivery, completed: true);
+        Seed("finishedUnphased", start: Ago(20), end: Ago(8), completed: true);
+
+        var names = _service.GetJobs(JobSortOrder.Progress).Select(j => j.Name);
+
+        Assert.Equal(["finishedUnphased", "finished", "delivery", "assembly", "finishing", "manufacturing",
+            "released", "design", "unphased", "prospect"], names);
+    }
+
+    [Fact]
+    public void GetJobs_SortsByProgress_SameStepByWhenItWasEntered()
+    {
+        // The start dates run the other way, so only the step's own date can give this order.
+        Seed("second", start: Ago(30), phase: JobPhase.Construction).FinishingStartDate = Ago(2);
+        Seed("first", start: Ago(10), phase: JobPhase.Construction).FinishingStartDate = Ago(6);
+        Seed("tieB", start: Ago(9), phase: JobPhase.Design);
+        Seed("tieA", start: Ago(9), phase: JobPhase.Design);
+
+        var names = _service.GetJobs(JobSortOrder.Progress).Select(j => j.Name);
+
+        Assert.Equal(["first", "second", "tieA", "tieB"], names);
     }
 
     [Fact]
