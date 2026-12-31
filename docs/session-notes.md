@@ -1,5 +1,13 @@
 # Session notes
 
+## 2026-12-31: "Final assembly" renamed to "Assembly"
+
+- The shop cuts, then sands and finishes the parts, and only then assembles. Assembly now covers first assembly
+  (cases and face frames) and finish assembly (hardware, doors and drawers); Manufacturing means cutting.
+- Labels only. The enum value is still `ConstructionStep.FinalAssembly`; no schema or rule change.
+- `schedule_edit.py` and `snapshot.py` (outside this repo) use the new name; `--step` still accepts the old one.
+- Version 1.7.1.
+
 ## 2026-12-30: Sort by progress
 
 - New `JobSortOrder.Progress`, "Progress" in the Sort by dropdown; remembered between runs like the others.

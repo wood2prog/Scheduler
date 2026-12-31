@@ -133,7 +133,7 @@ internal sealed class JobEditorPanel : TableLayoutPanel
         AddRow(_stepsPanel, 1, _stepLabel, _stepComboBox);
         AddRow(_stepsPanel, 2, new Label { Text = "Manufacturing starts" }, _manufacturingStartPicker);
         AddRow(_stepsPanel, 3, new Label { Text = "Finishing starts" }, _finishingStartPicker);
-        AddRow(_stepsPanel, 4, new Label { Text = "Final assembly starts" }, _assemblyStartPicker);
+        AddRow(_stepsPanel, 4, new Label { Text = "Assembly starts" }, _assemblyStartPicker);
 
         _saveButton = new Button { Text = "Add Job", AutoSize = true };
         _saveButton.Click += SaveButton_Click;
